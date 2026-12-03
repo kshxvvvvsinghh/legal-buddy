@@ -6,9 +6,8 @@ langchain
 langchain-community
 langchain-core
 langchain-groq
-langchain-huggingface
+fastembed
 langgraph
 faiss-cpu
-sentence-transformers
 python-dotenv
 pydantic
