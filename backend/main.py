@@ -1,3 +1,4 @@
+import gc
 import io
 import uuid
 from typing import Dict, Any
@@ -9,17 +10,18 @@ from pypdf import PdfReader
 from contracts_data import SAMPLE_CONTRACTS
 from rag_graph import build_faiss_index, run_contract_qa, run_risk_audit
 
-app = FastAPI(title="ClauseGuard AI — Contract RAG Agent API", version="1.0.0")
+app = FastAPI(title="Legal Buddy — Contract RAG Agent API", version="1.0.0")
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
-    allow_credentials=True,
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
 CONTRACT_STORE: Dict[str, Dict[str, Any]] = {}
+_SAMPLES_LOADED = False
 
 
 def index_contract(contract_id: str, title: str, category: str, parties: str, effective_date: str, summary: str, text: str):
@@ -43,20 +45,25 @@ def index_contract(contract_id: str, title: str, category: str, parties: str, ef
         "clauses": clauses,
         "vectorstore": vectorstore,
     }
+    gc.collect()
 
 
-@app.on_event("startup")
-def startup_index_samples():
+def ensure_samples_indexed():
+    global _SAMPLES_LOADED
+    if _SAMPLES_LOADED:
+        return
     for item in SAMPLE_CONTRACTS:
-        index_contract(
-            contract_id=item["id"],
-            title=item["title"],
-            category=item["category"],
-            parties=item["parties"],
-            effective_date=item["effective_date"],
-            summary=item["summary"],
-            text=item["text"],
-        )
+        if item["id"] not in CONTRACT_STORE:
+            index_contract(
+                contract_id=item["id"],
+                title=item["title"],
+                category=item["category"],
+                parties=item["parties"],
+                effective_date=item["effective_date"],
+                summary=item["summary"],
+                text=item["text"],
+            )
+    _SAMPLES_LOADED = True
 
 
 class QueryRequest(BaseModel):
@@ -68,6 +75,11 @@ class AuditRequest(BaseModel):
     contract_id: str
 
 
+@app.get("/")
+def root():
+    return {"status": "ok", "service": "Legal Buddy API"}
+
+
 @app.get("/api/health")
 def health():
     return {"status": "online", "indexed_contracts": len(CONTRACT_STORE)}
@@ -75,6 +87,7 @@ def health():
 
 @app.get("/api/contracts")
 def list_contracts():
+    ensure_samples_indexed()
     return [
         {
             "id": c["id"],
@@ -91,6 +104,7 @@ def list_contracts():
 
 @app.get("/api/contracts/{contract_id}")
 def get_contract(contract_id: str):
+    ensure_samples_indexed()
     if contract_id not in CONTRACT_STORE:
         raise HTTPException(status_code=404, detail="Contract not found")
     c = CONTRACT_STORE[contract_id]
@@ -108,6 +122,7 @@ def get_contract(contract_id: str):
 
 @app.post("/api/upload")
 async def upload_contract(file: UploadFile = File(...)):
+    ensure_samples_indexed()
     content_bytes = await file.read()
     filename = file.filename or "Uploaded_Contract.txt"
 
@@ -136,6 +151,7 @@ async def upload_contract(file: UploadFile = File(...)):
 
 @app.post("/api/ask")
 def ask_contract(req: QueryRequest):
+    ensure_samples_indexed()
     if req.contract_id not in CONTRACT_STORE:
         raise HTTPException(status_code=404, detail="Contract not found")
     vs = CONTRACT_STORE[req.contract_id]["vectorstore"]
@@ -144,6 +160,7 @@ def ask_contract(req: QueryRequest):
 
 @app.post("/api/audit")
 def audit_contract(req: AuditRequest):
+    ensure_samples_indexed()
     if req.contract_id not in CONTRACT_STORE:
         raise HTTPException(status_code=404, detail="Contract not found")
     c = CONTRACT_STORE[req.contract_id]
