@@ -70,7 +70,8 @@ function FormattedMessage({ text }) {
 }
 
 export default function App() {
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  // Start closed on mobile (< 768px), open on desktop
+  const [sidebarOpen, setSidebarOpen] = useState(() => window.innerWidth >= 768);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerTab, setDrawerTab] = useState('clauses'); // 'clauses' | 'audit'
 
@@ -99,6 +100,12 @@ export default function App() {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, asking]);
 
+  const closeSidebarOnMobile = () => {
+    if (window.innerWidth < 768) {
+      setSidebarOpen(false);
+    }
+  };
+
   const fetchContracts = async (preferId = null) => {
     try {
       const res = await fetch(`${API_BASE}/contracts`);
@@ -119,6 +126,7 @@ export default function App() {
     setAuditReport(null);
     setMessages([]);
     setOpenTraces({});
+    closeSidebarOnMobile();
     try {
       const res = await fetch(`${API_BASE}/contracts/${id}`);
       const detail = await res.json();
@@ -132,6 +140,7 @@ export default function App() {
     setMessages([]);
     setHighlightedClauses([]);
     setOpenTraces({});
+    closeSidebarOnMobile();
   };
 
   const handleUpload = async (e) => {
@@ -192,7 +201,7 @@ export default function App() {
         ...prev,
         {
           role: 'ai',
-          text: 'Unable to connect to Legal Buddy backend on port 8000. Ensure uvicorn is running.',
+          text: 'Unable to connect to Legal Buddy backend. Please try again shortly.',
           citations: [],
           trace: [],
         },
@@ -238,8 +247,16 @@ export default function App() {
 
   return (
     <div className="gemini-layout">
+      {/* MOBILE DARK BACKDROP WHEN SIDEBAR IS OPEN */}
+      {sidebarOpen && (
+        <div
+          className="mobile-sidebar-backdrop"
+          onClick={() => setSidebarOpen(false)}
+        />
+      )}
+
       {/* LEFT GEMINI-STYLE SIDEBAR */}
-      <aside className={`gemini-sidebar ${sidebarOpen ? '' : 'collapsed'}`}>
+      <aside className={`gemini-sidebar ${sidebarOpen ? 'open' : 'collapsed'}`}>
         <div className="sidebar-top-actions">
           <button className="new-chat-pill" onClick={handleNewChat}>
             <Plus size={18} /> New chat
@@ -303,12 +320,12 @@ export default function App() {
               }}
             >
               <PanelRightOpen size={15} />
-              View Clauses ({activeContract?.clauses?.length || 0})
+              <span>Clauses ({activeContract?.clauses?.length || 0})</span>
             </button>
 
             <button className="pill-action-btn danger" onClick={handleRunAudit} disabled={auditing}>
               <ShieldAlert size={15} />
-              {auditing ? 'Auditing...' : 'Run Risk Audit'}
+              <span>{auditing ? 'Auditing...' : 'Risk Audit'}</span>
             </button>
           </div>
         </header>
@@ -321,8 +338,10 @@ export default function App() {
                 <div className="welcome-sub">How can I help review your contract today?</div>
                 {activeContract && (
                   <div className="active-doc-banner">
-                    <FileText size={14} />
-                    Active Document: <strong>{activeContract.title}</strong> ({activeContract.clauses.length} clauses)
+                    <FileText size={14} style={{ flexShrink: 0 }} />
+                    <span>
+                      Active Document: <strong>{activeContract.title}</strong> ({activeContract.clauses.length} clauses)
+                    </span>
                   </div>
                 )}
               </div>
